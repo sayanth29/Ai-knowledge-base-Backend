@@ -24,23 +24,23 @@ def _check_key(key: str) -> None:
 
 
 class S3Storage:
-    def __init__(self) ->None:
+    def __init__(self) -> None:
         self.bucket = settings.AWS_S3_BUCKET
 
         session = boto3.Session(
-            profile_name = settings.AWS_PROFILE or None,
-            region_name= settings.AWS_REGION,
+            profile_name=settings.AWS_PROFILE or None,
+            region_name=settings.AWS_REGION,
         )
         self.client = session.client(
             "s3",
-            endpoint_url=getattr(settings, "AWS_ENDPOINT_URL",None) or None,
+            endpoint_url=getattr(settings, "AWS_ENDPOINT_URL", None) or None,
             config=Config(
                 connect_timeout=5,
                 read_timeout=60,
                 retries={"max_attempts": 3, "mode": "standard"},
             ),
-
         )
+
     async def upload_file(self, file: BinaryIO, *, key: str, content_type: str) -> None:
         """Upload a file object (pass UploadFile.file, already rewound)."""
         _check_key(key)
@@ -55,3 +55,24 @@ class S3Storage:
                     "ServerSideEncryption": "AES256",
                 },
             )
+        except (BotoCoreError, ClientError) as exc:
+            logger.exception("S3 upload failed for key %s", key)
+
+            raise S3StorageError(
+                "Failed to upload document to storage."
+                ) from exc
+
+#if the user want to download the file 
+    async def download_file(self, *, key: str, destination: Path) -> None:
+        """Downlaod as S3 object to a locak path chosen by the server"""
+        _check_key(key)
+        try:
+            destination.parent.mkdir(parents=True,exist_ok=True)
+            await asyncio.to_thread(
+                self.client.download_file,self.bucket,key,str(destination)
+            )
+        except (BotoCoreError,ClientError,IOError) as exc:
+            logger.exception("S3 download failed for key %s", key)
+            raise S3StorageError("Failed to downlaod document from storage.") from exc
+            
+ 
