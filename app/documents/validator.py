@@ -13,13 +13,12 @@ CHUNK_SIZE = 1024 * 1024  # 1 MiB
 
 PDF_SIGNATURE = b"%PDF-"
 
-ALLOWED_CONTENT_TYPES = {
+ALLOWED_CONTENT_TYPE = {
     "application/pdf",
     "application/octet-stream",
 }
 
-# Unicode categories rejected in filenames:
-# Cc = control characters (including C1), Cf = invisible/bidi formatting,
+# Cc = control chars (incl. C1), Cf = invisible/bidi formatting,
 # Zl / Zp = line and paragraph separators
 FORBIDDEN_FILENAME_CATEGORIES = {"Cc", "Cf", "Zl", "Zp"}
 
@@ -28,12 +27,16 @@ class DocumentUploadValidationError(Exception):
     """Base exception for document upload validation errors."""
 
 
-class UnsupportedDocumentType(DocumentUploadValidationError):
+class UnsupportedDocumentTypes(DocumentUploadValidationError):
     """Raised when the uploaded file is not an accepted PDF."""
 
 
 class DocumentTooLarge(DocumentUploadValidationError):
-    """Raised when the uploaded file exceeds the configured size limit."""
+    """Raised when the uploaded file exceeds the size limit."""
+
+
+# Keep the old name importable so existing callers don't break.
+DocumentToolarge = DocumentTooLarge
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +51,9 @@ def validate_filename(filename: str | None) -> str:
     """Return a safe display filename, or raise a validation error."""
 
     if not filename:
-        raise DocumentUploadValidationError("A filename is required.")
+        raise DocumentUploadValidationError(
+            "A filename is required."
+        )
 
     filename = unicodedata.normalize("NFC", filename)
 
@@ -64,29 +69,27 @@ def validate_filename(filename: str | None) -> str:
         )
 
     if any(
-        unicodedata.category(char) in FORBIDDEN_FILENAME_CATEGORIES
-        for char in filename
+        unicodedata.category(ch) in FORBIDDEN_FILENAME_CATEGORIES
+        for ch in filename
     ):
         raise DocumentUploadValidationError(
             "Filename contains invalid characters."
         )
 
-    if not filename.lower().endswith(".pdf"):
-        raise UnsupportedDocumentType("Only PDF files are supported.")
+    if not filename.lower().endswith('.pdf'):
+        raise UnsupportedDocumentTypes("Only PDF files are supported.")
 
-    # Reject names that are only an extension, like ".pdf" or " .pdf".
+    # Reject names that are only an extension, like ".pdf".
     if not filename[:-4].strip(" ."):
         raise DocumentUploadValidationError("Invalid filename.")
 
     return filename
 
 
-async def validate_pdf_upload(
-    upload: UploadFile,
-) -> ValidatedDocumentUpload:
+async def validate_pdf_upload(upload: UploadFile) -> ValidatedDocumentUpload:
     """
     Validate filename, content type, size and PDF signature, and compute
-    the SHA-256 in a single streaming pass. The file is rewound afterwards.
+    the SHA-256 in one streaming pass. The file is rewound afterwards.
     """
 
     filename = validate_filename(upload.filename)
@@ -95,8 +98,8 @@ async def validate_pdf_upload(
         (upload.content_type or "").split(";", 1)[0].strip().lower()
     )
 
-    if declared_content_type not in ALLOWED_CONTENT_TYPES:
-        raise UnsupportedDocumentType(
+    if declared_content_type not in ALLOWED_CONTENT_TYPE:
+        raise UnsupportedDocumentTypes(
             "Unsupported file content type. Upload a PDF."
         )
 
@@ -116,7 +119,7 @@ async def validate_pdf_upload(
                     f"{MAX_DOCUMENT_SIZE_MIB} MiB."
                 )
 
-            # Collect enough leading bytes to check the PDF signature.
+            # Collect the first bytes to check the PDF signature.
             if len(header) < len(PDF_SIGNATURE):
                 remaining = len(PDF_SIGNATURE) - len(header)
                 header.extend(chunk[:remaining])
@@ -124,13 +127,13 @@ async def validate_pdf_upload(
             sha256.update(chunk)
 
         if file_size == 0:
-            raise UnsupportedDocumentType("Uploaded file is empty.")
+            raise DocumentUploadValidationError("Uploaded file is empty.")
 
         if bytes(header) != PDF_SIGNATURE:
-            raise UnsupportedDocumentType("Invalid PDF file signature.")
+            raise UnsupportedDocumentTypes("Invalid PDF file signature.")
 
     finally:
-        # Leave the file ready for the next operation (the S3 upload).
+        # Leave the file ready for the S3 upload.
         await upload.seek(0)
 
     return ValidatedDocumentUpload(
