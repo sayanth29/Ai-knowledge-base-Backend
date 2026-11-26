@@ -46,18 +46,34 @@ class Document(Base):
     __tablename__ = "documents"
 
     __table_args__ = (
-        CheckConstraint("file_size >= 0", name="ck_documents_file_size_nonnegative"),
-        CheckConstraint(
-            "page_count IS NULL OR page_count >= 0",
-            name="ck_documents_page_count_nonnegative",
-        ),
-        CheckConstraint(
-            "chunk_count IS NULL OR chunk_count >= 0",
-            name="ck_documents_chunk_count_nonnegative",
-        ),
-        UniqueConstraint("company_id", "sha256", name="uq_documents_company_sha256"),
-        Index("ix_documents_company_created", "company_id", "created_at"),
-    )
+    CheckConstraint(
+        "file_size >= 0",
+        name="ck_documents_file_size_nonnegative",
+    ),
+    CheckConstraint(
+        "page_count IS NULL OR page_count >= 0",
+        name="ck_documents_page_count_nonnegative",
+    ),
+    CheckConstraint(
+        "chunk_count IS NULL OR chunk_count >= 0",
+        name="ck_documents_chunk_count_nonnegative",
+    ),
+
+    # its prevent the duplication if the admin upload same document twise 
+    Index(
+        "uq_documents_company_visibility_sha256_active",
+        "company_id",
+        "visibility",
+        "sha256",
+        unique=True,
+        postgresql_where=text("status <> 'FAILED'"),
+    ),
+    Index(
+        "ix_documents_company_created",
+        "company_id",
+        "created_at",
+    ),
+)
 
     id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True), primary_key=True, default=uuid4

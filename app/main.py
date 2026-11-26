@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 # from app.core.config import Settings
 from app.core.database import engine
-from app.api.documents import router as documents_router
+#from app.api.documents import router as documents_router
 from app.auth.routes import router as auth_router
 from app.users.routes import router as users_router
 from app.invitations.routes import router as invitations_router
@@ -45,7 +45,7 @@ app = FastAPI(
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(invitations_router)
-app.include_router(documents_router)
+#app.include_router(documents_router)
 
 
 # ---------------------------------------------------------------------------
