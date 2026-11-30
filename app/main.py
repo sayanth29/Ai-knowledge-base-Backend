@@ -11,6 +11,7 @@ from app.core.database import engine
 from app.auth.routes import router as auth_router
 from app.users.routes import router as users_router
 from app.invitations.routes import router as invitations_router
+from app.documents.routes import router as documents_router
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ app = FastAPI(
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(invitations_router)
-#app.include_router(documents_router)
+app.include_router(documents_router)
 
 
 # ---------------------------------------------------------------------------

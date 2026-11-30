@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     AWS_REGION: str = "ap-south-1"
     AWS_S3_BUCKET: str
     AWS_PROFILE: str | None = None
+
+    
+    # ── CELERY_BROCKER_URL- BACKEND_RESULT───────────────────────────────────────────────
+    CELERY_BROKER_URL: str = "redis://localhost:6379/0"
+    CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"
+
     
 
 
