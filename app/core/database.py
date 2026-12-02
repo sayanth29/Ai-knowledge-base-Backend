@@ -25,6 +25,20 @@ def _make_async_url(url: str) -> str:
         return urlunparse(parsed._replace(scheme="postgresql+asyncpg"))
     return url
 
+#leter we can add it 
+    #def _make_async_url(url: str) -> str:
+    #"""Return a postgresql+asyncpg:// URL."""
+    ##   return url
+    #for prefix in ("postgresql://", "postgres://"):
+   #     if url.startswith(prefix):
+    #        return "postgresql+asyncpg://" + url[len(prefix):]
+    #raise ValueError("Unsupported database URL. Expected PostgreSQL.")
+
+
+
+
+
+
 
 DATABASE_URL = _make_async_url(settings.DATABASE_URL)
 
