@@ -1,6 +1,6 @@
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import(
-    async_session,
+    AsyncSession,
     async_sessionmaker,
     create_async_engine
 )
@@ -34,7 +34,7 @@ worker_engine = create_async_engine(
 
 WorkerSession = async_sessionmaker(
     bind=worker_engine,
-    class_=async_session,
+    class_=AsyncSession,
     expire_on_commit=False,
 )
 

@@ -1,18 +1,24 @@
 from __future__ import annotations
 
+from pymupdf.extra import Document_extend_toc_items
+from fastapi.openapi.utils import status_code_ranges
+import asyncio
 import logging
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, UploadFile, status
+from qdrant_client import AsyncQdrantClient, models
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.workers.tasks import process_document
 from app.documents.storage_keys import generate_document_storage_key
 from app.documents.validator import (
     ValidatedDocumentUpload,
     validate_pdf_upload,
 )
+from app.core.config import settings
 from app.models.document import (
     Document,
     DocumentStatus,
@@ -244,14 +250,66 @@ async def upload_document(
         await db.rollback()
         await _cleanup_s3_object(storage, key=storage_key)
         raise
+    
+# ------------------------------------------------------------------
+# Enqueue background processing
+# ------------------------------------------------------------------
+     
+    try:   
+     task_result = await asyncio.to_thread(
+         process_document.delay,   # this line the api put the document id and then its store the redis then celery check any id comes then find the s3 key from db and then download the file through the s3
+         str(document.id),
+     )
 
-    await db.refresh(document)  # loads server-default created_at / updated_at
+     logger.info(
+           "Document processing task queued: document_id=%s, task_id=%s",
+           document.id,
+           task_result.id
+     )
+        
+    except Exception as exc:
+        logger.exception(
+            "Failed to enqueue document processing: document_id=%s",
+            document.id,
+        )
+    document.status = DocumentStatus.FAILED
+    document.processing_error = ("Backend processing could not be queued.")
 
+    try:
+        await db.commit()
+        await db.refresh(document)
+
+    except Exception as db_exc:
+        await db.rollback()
+
+        logger.exception(
+         "Failed to save queue failure status: document_id=%s",
+         document_id,
+        )
+        raise HTTPException(
+            status_code = status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Document was uploaded, but processing could not be started."
+        )from db_exc
+
+        raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=(
+            "Document was uploaded, but processing could not be started. "
+            f"Document ID: {document.id}"
+        ),
+    ) from exc
+
+    await db.refresh(document)
+    
+    return document 
+     # loads server-default created_at / updated_at
     # TODO: enqueue the processing job here (ARQ/Celery).
     # If enqueue fails: set document.status = FAILED, a short
     # processing_error, and commit. Otherwise it stays QUEUED forever.
 
-    return document
+   
+
+
 
 
 # ---------------------------------------------------------------------------
@@ -418,8 +476,27 @@ async def delete_document(
             detail="Storage unavailable, deletion will need a retry",
         ) from exc
 
-    # TODO: delete this document's vectors from Qdrant
-    # (filter: company_id + document_id) before removing the row.
+    qdrant = AsyncQdrantClient(url=settings.QDRANT_URL)
+    try:
+        await qdrant.delete(
+            collection_name="documents",
+            points_selector=models.FilterSelector(
+                filter=models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="company_id",
+                            match=models.MatchValue(value=str(company_id)),
+                        ),
+                        models.FieldCondition(
+                            key="document_id",
+                            match=models.MatchValue(value=str(document_id)),
+                        ),
+                    ]
+                )
+            ),
+        )
+    finally:
+        await qdrant.close()
 
     await db.delete(document)
     await db.commit()

@@ -1,4 +1,4 @@
-# from __future__ import annotations
+from __future__ import annotations
 
 import asyncio
 import logging
@@ -10,6 +10,7 @@ import pymupdf
 from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import select
 
+
 from app.models.document import Document, DocumentStatus
 from app.storage.s3 import S3Storage, S3StorageError
 from app.workers.celery_app import celery_app
@@ -17,7 +18,7 @@ from app.workers.db import WorkerSession
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
+# --------------c-------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 
@@ -227,6 +228,25 @@ async def _process_document_async(document_id: UUID) -> dict:
 # ---------------------------------------------------------------------------
 # Celery Base & Tasks
 # ---------------------------------------------------------------------------
+
+#This is a custom Celery task base class.
+
+#You created it to handle exhausted retries.
+
+#Retry example
+#1. Attempt 1
+ #  S3 error
+#2. Attempt 2
+ #  S3 error
+#3. Attempt 3
+ #  S3 error
+#4. Attempt 4
+ #  Final failure
+
+#on_failure() executes
+#- Retrieves document ID.
+#- Marks document FAILED.
+#- Stores the error message.
 
 class DocumentTask(celery_app.Task):
     """Ensures exhausted retries never leave a document stuck in PROCESSING."""
