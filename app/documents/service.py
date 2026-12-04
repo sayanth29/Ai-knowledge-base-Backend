@@ -278,10 +278,8 @@ async def upload_document(
     try:
         await db.commit()
         await db.refresh(document)
-
     except Exception as db_exc:
         await db.rollback()
-
         logger.exception(
          "Failed to save queue failure status: document_id=%s",
          document_id,

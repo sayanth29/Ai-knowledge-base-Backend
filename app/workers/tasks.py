@@ -6,11 +6,14 @@ import tempfile
 from pathlib import Path
 from uuid import UUID
 
-import pymupdf
+
 from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import select
 
-
+from app.documents.processing.pdf_extractor import(
+     PDFExtractionError,
+     extract_pdf
+)
 from app.models.document import Document, DocumentStatus
 from app.storage.s3 import S3Storage, S3StorageError
 from app.workers.celery_app import celery_app
@@ -47,35 +50,7 @@ class PermanentProcessingError(Exception):
 # PDF Extraction
 # ---------------------------------------------------------------------------
 
-def _extract_pdf(path: Path) -> tuple[int, list[tuple[int, str]]]:
-    """Blocking extraction returning (page_count, [(page_number, text), ...])."""
-    try:
-        pdf = pymupdf.open(path)
-    except Exception as exc:
-        raise PermanentProcessingError("Could not read this PDF file.") from exc
-
-    with pdf:
-        if pdf.needs_pass:
-            raise PermanentProcessingError("Password-protected PDFs are not supported.")
-
-        page_count = pdf.page_count
-        if page_count > MAX_PAGES:
-            raise PermanentProcessingError(
-                f"PDF exceeds the maximum limit of {MAX_PAGES} pages."
-            )
-
-        pages: list[tuple[int, str]] = []
-        for page_number, page in enumerate(pdf, start=1):
-            text = page.get_text("text").strip()
-            if text:
-                pages.append((page_number, text))
-
-    if not pages:
-        raise PermanentProcessingError(
-            "No extractable text found. Scanned PDFs are not supported yet."
-        )
-
-    return page_count, pages
+# its move to another file we want seperate file extraction
 
 
 # ---------------------------------------------------------------------------
@@ -170,7 +145,19 @@ async def _process_document_async(document_id: UUID) -> dict:
             await S3Storage().download_file(key=storage_key, destination=pdf_path)
             logger.info("PDF downloaded from S3: %s", document_id)
 
-            page_count, pages = await asyncio.to_thread(_extract_pdf, pdf_path)
+
+# page_count, pages = await asyncio.to_thread(_extract_pdf, pdf_path)
+            extracted = await asyncio.to_thread(
+                extract_pdf,
+                pdf_path,
+                max_pages=MAX_PAGES,
+            )
+
+            page_count= extracted.page_count
+
+
+
+
 
         saved = await _save_extraction_metadata(document_id, page_count)
         if not saved:
@@ -180,22 +167,30 @@ async def _process_document_async(document_id: UUID) -> dict:
         # TODO Stage 2: Chunk `pages` and generate embeddings.
         # TODO Stage 3: Delete stale vectors, upsert to Qdrant, then set READY.
 
+
+
         logger.info(
-            "PDF extraction completed: document_id=%s pages=%s text_pages=%s characters=%s",
-            document_id,
-            page_count,
-            len(pages),
-            sum(len(text) for _, text in pages),
-        )
+        "PDF extraction completed: "
+        "document_id=%s pages=%s text_pages=%s "
+        "blocks=%s characters=%s",
+        document_id,
+        extracted.page_count,
+        extracted.text_pages,
+        len(extracted.blocks),
+         extracted.character_count,
+)
 
         return {
-            "status": "EXTRACTED",
-            "document_id": str(document_id),
-            "page_count": page_count,
-            "text_pages": len(pages),
-        }
+    "status": "EXTRACTED",
+    "document_id": str(document_id),
+    "page_count": extracted.page_count,
+    "text_pages": extracted.text_pages,
+    "text_blocks": len(extracted.blocks),
+    "characters": extracted.character_count,
+}
 
-    except PermanentProcessingError as exc:
+
+    except PDFExtractionError as exc:
         logger.warning("Permanent processing error for %s: %s", document_id, exc)
         await _mark_failed(document_id, str(exc))
         return {
