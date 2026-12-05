@@ -1,0 +1,20 @@
+from pathlib import Path
+
+from app.documents.processing.pdf_extractor import extract_pdf
+from app.documents.processing.structure_analyzer import (
+    analyze_document_structure,
+)
+
+pdf = extract_pdf(Path("sample.pdf"))
+analyzed = analyze_document_structure(pdf)
+
+print("Pages:", analyzed.page_count)
+print("Estimated body font size:", analyzed.body_font_size)
+
+for block in analyzed.blocks:
+    print("\n------------------------------")
+    print("Page:", block.source.page_number)
+    print("Type:", block.block_type.value)
+    print("Level:", block.heading_level)
+    print("Heading path:", " > ".join(block.heading_path))
+    print("Text:", block.source.text)
